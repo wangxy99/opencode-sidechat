@@ -1,4 +1,6 @@
 import assert from "node:assert/strict"
+import { existsSync, readFileSync } from "node:fs"
+import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { isolated } from "./server.mjs"
 import { excerpt, sessions } from "../gui/core.ts"
@@ -21,7 +23,8 @@ await isolated(async ({ request, cwd, requests }) => {
   const active = async id => !!(await request("GET", "/api/session/active")).data[id]
   const messages = async () => (await request("GET", root + "/message?order=desc&limit=50")).data
   await assert.rejects(api.fork(), /主会话/)
-  const original = [{ action: "read", resource: "*.secret", effect: "deny" }]
+  const original = [{ action: "read", resource: "*.secret", effect: "deny" },
+    { action: "edit", resource: "*", effect: "ask" }]
   await request("PATCH", root, { permissions: original })
   await request("POST", root + "/prompt", { text: "SLOW main context" })
   await until(() => requests.some(r => r.stream && r.messages.at(-1)?.content === "SLOW main context"), "main model call")
@@ -44,7 +47,8 @@ await isolated(async ({ request, cwd, requests }) => {
   const sideRequest = requests.find(r => r.messages.at(-1).content === "side question")
   assert.ok(sideRequest.messages.some(m => m.role === "user" && JSON.stringify(m.content).includes("SLOW main context")),
     "sidechat inherited the main question")
-  assert.deepEqual(sideRequest.tools.map(t => t.function.name).sort(), ["glob", "grep", "read"])
+  assert.equal((await request("GET", sidePath)).data.agent, "plan")
+  assert.ok(sideRequest.tools.some(t => t.function.name === "shell"))
   assert.ok(!(await messages()).some(m => m.text === "side question"))
   const edited = "edited result"
   const key = first.lines[1].id
@@ -63,20 +67,38 @@ await isolated(async ({ request, cwd, requests }) => {
   assert.equal((await messages()).filter(m => m.text?.includes(edited)).length, 1)
   assert.equal(await api.receipt(waiting), "matched", "message moved from queue to history")
   assert.equal(await api.receipt({ ...waiting, transfer: { key, text: "a later edit" } }), "conflict")
-  console.log("PASS parallel fork, inherited context, read-only tools, queued merge, retry")
+  console.log("PASS parallel fork, inherited context, native Plan, queued merge, retry")
 
-  await api.prompt(side, "msg_side_second", "follow-up")
+  const alternate = { id: "alternate", providerID: "fixture", variant: "high" }
+  await api.prompt(side, "msg_side_second", "follow-up", undefined, { agent: "build", model: alternate })
   const second = await until(async () => {
     const h = await completed()
     return h && h.lines.length === 4 && h
   }, "second reply")
+  const build = (await request("GET", sidePath)).data
+  assert.deepEqual(build.model, alternate)
+  assert.equal(build.agent, "build")
+  assert.deepEqual(build.permissions, original)
+  const actual = requests.find(r => r.stream && r.messages.at(-1)?.content === "follow-up")
+  assert.equal(actual.model, "alternate")
+  assert.equal(actual.reasoning_effort, "high")
+  const unchanged = (await request("GET", root)).data
+  assert.equal(unchanged.model.id, "demo")
+  assert.deepEqual(unchanged.permissions, original)
+  assert.equal(unchanged.agent, "build")
+  await assert.rejects(api.prompt(side, "msg_invalid", "no", undefined,
+    { agent: "plan", model: { ...alternate, variant: "invalid" } }), /不可用/)
+  console.log("PASS Build, alternate model, high effort on provider wire and unchanged main")
   const transcript = excerpt(second.lines, key, "all")
   assert.ok(transcript.includes("follow-up") && !transcript.includes("main context"))
   assert.ok(await api.summarize(side, transcript))
   assert.deepEqual((await api.history(side)).lines, second.lines)
-  await api.prompt(side, "msg_side_stop", "SLOW side")
+  await api.prompt(side, "msg_side_stop", "SLOW side", undefined, { agent: "plan", model: { id: "demo", providerID: "fixture" } })
   await until(() => requests.some(r => r.messages.at(-1).content === "SLOW side"), "slow side call")
   await api.interrupt(side)
+  const reverted = (await request("GET", sidePath)).data
+  assert.equal(reverted.agent, "plan")
+  assert.equal(reverted.model.variant, "default")
   await until(async () => !(await active(side.id)), "side stopped")
   assert.equal((await request("GET", sidePath)).data.outcome, "interrupted")
   const calls = requests.length
@@ -91,6 +113,22 @@ await isolated(async ({ request, cwd, requests }) => {
   assert.match(next.origin?.text, /edited result/)
   assert.equal(next.origin?.busy, false)
   assert.notEqual(next.id, side.id)
+  next.first = "msg_side_write"
+  await api.prompt(next, next.first, "Write fixture file", undefined, { agent: "build", model: alternate })
+  const file = join(cwd, "fixture.txt")
+  const approval = await until(async () => (await api.history(next)).approval, "write permission")
+  assert.equal(approval.action, "edit")
+  assert.ok(approval.resources.some(p => p.endsWith("fixture.txt")))
+  assert.equal(existsSync(file), false)
+  await api.decide(next, approval, "once")
+  await until(async () => !(await api.history(next)).busy, "approved write")
+  assert.equal(readFileSync(file, "utf8").trim(), "approved")
+  const formPath = `/api/session/${next.id}/form`
+  const form = await request("POST", formPath, { title: "Check", fields: [{ key: "ok", type: "boolean" }] })
+  assert.equal((await api.history(next)).question, true)
+  await request("POST", `${formPath}/${form.data.id}/reply`, { answer: { ok: true } })
+  assert.equal((await api.history(next)).question, false)
+  console.log("PASS native Build write in temporary workspace after approval, pending form detection")
   await api.archive(next)
   assert.ok((await request("GET", "/api/session/" + next.id)).data.time.archived)
   console.log("PASS follow-up, transcript boundary, transient summary, interrupt, promotion, re-fork, archive")

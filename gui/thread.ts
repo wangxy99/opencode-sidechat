@@ -1,8 +1,9 @@
-import { brief, excerpt, mergeKey, routeKey, sessions } from "./core.ts"
-import type { Branch, Line, Receipt, Request, Scope } from "./core.ts"
+import { brief, excerpt, mergeKey, modelRef, routeKey, sessions } from "./core.ts"
+import type { Approval, Branch, Choice, Line, ModelOption, Receipt, Request, Scope } from "./core.ts"
 import type { Key, Translate } from "./i18n.ts"
 
-type Saved = { side?: Branch; draft: string; stamp: string; updated?: number }
+type Saved = { side?: Branch; draft: string; stamp: string; updated?: number; choice?: Choice }
+type Picker = "mode" | "model" | "effort"
 export type Threads = Record<string, Saved>
 // The original unsuffixed key stays valid. Never move or delete a legacy
 // binding just because a newer desktop window has opened its panel.
@@ -16,6 +17,7 @@ type Dialog =
   | { type: "promote" | "archive" | "detach" | "retry" }
 type EventData = {
   sessionID?: string
+  form?: { sessionID: string }
   assistantMessageID?: string
   delta?: string
   error?: { message?: string }
@@ -32,12 +34,25 @@ export function createThread(ctx: WindowContext, main: Session, store: StoreValu
   const record = store.Get()[key]
   const input = ctx.CreateEditor(record?.draft || "")
   const edit = ctx.CreateEditor()
+  const search = ctx.CreateEditor()
+  function initial(): Choice {
+    const model = ctx.GetService("Composer").Model() || main
+    return { agent: "plan", model: model.providerId && model.modelId ?
+      modelRef({ providerID: model.providerId, id: model.modelId, variant: model.variant }) : undefined }
+  }
   const state = {
     side: record?.side as Branch | undefined,
+    choice: record?.choice || (record?.side ? { agent: "plan" } as Choice : initial()),
+    picker: undefined as Picker | undefined,
+    models: [] as (ModelOption & { provider: string })[],
+    catalogError: "",
+    approval: undefined as Approval | undefined,
+    question: false,
     lines: [] as Line[],
     dialog: undefined as Dialog | undefined,
     ready: !record?.side,
     running: false,
+    runningAgent: undefined as string | undefined,
     action: "" as Key | "",
     error: "",
     status: "",
@@ -72,6 +87,46 @@ export function createThread(ctx: WindowContext, main: Session, store: StoreValu
   let disposed = false
   let scheduled: TaskHandle | undefined
   let hideNotice: TaskHandle | undefined
+  let catalogVersion = 0
+
+  function loadModels() {
+    const version = ++catalogVersion
+    const side = state.side
+    task.spawn(async () => {
+      try {
+        const { list, model } = await api.catalog(side)
+        if (disposed || version !== catalogVersion || side !== state.side) return
+        const models = ctx.GetService("Models")
+        state.models = list.map(m => ({ ...m, provider: models.Get(m.providerID, m.id)?.providerName || m.providerID }))
+        if (!state.choice.model && model) state.choice = { ...state.choice, model }
+        state.catalogError = list.length ? "" : t("noModel")
+      } catch (error) {
+        if (disposed || version !== catalogVersion) return
+        state.catalogError = error instanceof Error ? error.message : t("noModel")
+      }
+      change()
+    })
+  }
+
+  function toggle(picker: Picker) {
+    if (!current() || state.action || state.dialog || pending() || state.side?.promoting) return
+    state.picker = state.picker === picker ? undefined : picker
+    search.SetText("")
+    if (state.picker === "model") {
+      loadModels()
+      task.defer(() => { if (current() && state.picker === "model") search.Focus() })
+    }
+    change()
+  }
+
+  function choose(choice: Choice) {
+    if (!current() || state.action || state.dialog || pending() || state.side?.promoting) return
+    state.picker = undefined
+    state.choice = choice
+    try { save() } catch (error) { fail(error) }
+    task.defer(() => { if (current() && !state.dialog) input.Focus() })
+    change()
+  }
 
   // Host toasts can cover the input field while the user keeps typing.
   function notify(text: string) {
@@ -103,7 +158,7 @@ export function createThread(ctx: WindowContext, main: Session, store: StoreValu
       delete data[key]
     } else {
       stamp = system.RandomId()
-      data[key] = { side: state.side, draft: lastDraft, stamp, updated: system.Now() }
+      data[key] = { side: state.side, draft: lastDraft, stamp, updated: system.Now(), choice: state.choice }
     }
     store.Set(data)
   }
@@ -118,6 +173,8 @@ export function createThread(ctx: WindowContext, main: Session, store: StoreValu
     const replaced = saved?.side?.id !== state.side?.id
     const previous = pending()
     state.side = saved?.side
+    state.choice = saved?.choice || initial()
+    state.picker = undefined
     if (replaced || previous || pending()) {
       state.receipt = ""
       state.dialog = undefined
@@ -125,6 +182,9 @@ export function createThread(ctx: WindowContext, main: Session, store: StoreValu
     lastDraft = saved?.draft || ""
     if (lastDraft !== input.Text()) input.SetText(lastDraft)
     if (replaced || state.side?.promoting) {
+      state.approval = undefined
+      state.question = false
+      loadModels()
       state.dialog = undefined
       state.lines = []
       state.ready = !state.side
@@ -153,6 +213,7 @@ export function createThread(ctx: WindowContext, main: Session, store: StoreValu
     state.error = ""
     state.status = ""
     state.action = action
+    state.picker = undefined
     change()
     task.spawn(async () => {
       try {
@@ -206,7 +267,11 @@ export function createThread(ctx: WindowContext, main: Session, store: StoreValu
         const result = await api.history(side)
         if (side !== state.side || revision !== at) return
         state.lines = result.lines
+        state.approval = result.approval
+        state.question = !!result.question
+        if (state.approval || state.question) state.picker = undefined
         state.running = result.busy
+        state.runningAgent = result.runningAgent
         state.ready = true
         state.status = result.error
         if (pending()) {
@@ -235,13 +300,15 @@ export function createThread(ctx: WindowContext, main: Session, store: StoreValu
         }
       } finally {
         loading = false
-        if (state.side && (state.running || revision !== at)) refresh(revision !== at ? 0.3 : 4)
+        if (state.side && (state.running || state.approval || state.question || revision !== at)) refresh(revision !== at ? 0.3 : 4)
       }
     })
   }
 
   function onEvent(event: ServerEvent<EventData>) {
-    if (!state.side || event.serverId !== main.serverId || event.data?.sessionID !== state.side.id) return
+    // form.created carries the session on the nested Form.Info object.
+    const sessionID = event.data?.sessionID ?? event.data?.form?.sessionID
+    if (!state.side || event.serverId !== main.serverId || sessionID !== state.side.id) return
     const { assistantMessageID, delta } = event.data
     if (event.type === "session.text.delta" && assistantMessageID && delta) {
       revision++
@@ -251,6 +318,9 @@ export function createThread(ctx: WindowContext, main: Session, store: StoreValu
       else state.lines.push({ id: assistantMessageID, role: "assistant", text: delta, done: false })
       state.status = ""
       change()
+    } else if (event.type.startsWith("permission.") || event.type.startsWith("form.")) {
+      revision++
+      refresh()
     } else if (event.type === "session.execution.started") {
       revision++
       state.running = true
@@ -277,17 +347,21 @@ export function createThread(ctx: WindowContext, main: Session, store: StoreValu
     const id = side.pending?.id || `msg_${system.RandomId().replace(/-/g, "")}`
     try {
       // A failed permission check never attempted a prompt. Leave the draft editable.
-      await api.prompt(side, id, text, () => {
+      await api.prompt(side, id, text, applied => {
         if (!side.first) {
           side.first = id
           side.title = brief(text, 48)
         }
-        side.pending = { id, text }
+        if (!side.pending) {
+          state.choice = applied
+          side.pending = { id, text, choice: applied }
+        }
         save()
         state.running = true
+        state.runningAgent = applied.agent
         if (!state.lines.some(m => m.id === id)) state.lines.push({ id, role: "user", text, done: false })
         change()
-      })
+      }, state.choice)
       received(side)
     } catch (error) {
       state.running = false
@@ -299,15 +373,33 @@ export function createThread(ctx: WindowContext, main: Session, store: StoreValu
 
   function send() {
     const text = input.Text().trim()
-    if (!text || !state.ready || state.running || state.dialog || state.side?.promoting || pending()) return
+    if (!text || !state.ready || state.running || state.dialog || state.approval || state.question || state.side?.promoting || pending()) return
     flush()
     run("sending", async () => {
       if (!state.side) {
         state.side = await api.fork()
         save()
+        if (!state.models.length) loadModels()
       }
       await submit(state.side, text)
     })
+  }
+
+  function decide(approval: Approval, decision: "once" | "reject") {
+    const side = state.side
+    if (!side || state.approval?.id !== approval.id) return
+    run("submitting", async () => {
+      try {
+        await api.decide(side, approval, decision)
+        state.approval = undefined
+      } finally { refresh() }
+    })
+  }
+
+  function answerInTab() {
+    if (state.question && state.side && current()) {
+      ctx.GetService("Tabs").Open({ server: main.serverId, sessionId: state.side.id })
+    }
   }
 
   function stop() {
@@ -434,6 +526,10 @@ export function createThread(ctx: WindowContext, main: Session, store: StoreValu
         if (dialog.type === "archive") await api.archive(side)
         revision++
         state.side = undefined
+        state.choice = initial()
+        state.approval = undefined
+        state.question = false
+        loadModels()
         state.lines = []
         state.ready = true
         state.running = false
@@ -463,6 +559,7 @@ export function createThread(ctx: WindowContext, main: Session, store: StoreValu
   })
   const submitted = input.Submitted.Connect(send)
   const editChanged = edit.Changed.Connect(change)
+  const searchChanged = search.Changed.Connect(change)
   // Only the desktop view is released. The server owns the running task.
   function dispose() {
     disposed = true
@@ -470,15 +567,18 @@ export function createThread(ctx: WindowContext, main: Session, store: StoreValu
     draftChanged.Disconnect()
     submitted.Disconnect()
     editChanged.Disconnect()
+    searchChanged.Disconnect()
     if (scheduled) task.cancel(scheduled)
     if (hideNotice) task.cancel(hideNotice)
   }
   if (state.side?.promoting) open("promote")
+  loadModels()
   refresh()
 
   return { key, main, state, t, input, edit, send, ask, stop, preview, dismiss, open, confirm, onEvent, refresh, sync, flush, dispose,
     forget() { resolvePending(false) },
-    reload() { state.error = ""; state.receipt = ""; refresh(); change() },
+    search, choose, toggle, loadModels, decide, answerInTab,
+    reload() { state.error = ""; state.receipt = ""; loadModels(); refresh(); change() },
     copy(text: string) { system.CopyText(text); notify(t("copied")) },
   }
 }

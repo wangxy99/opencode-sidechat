@@ -4,7 +4,9 @@
 
 Ask a follow-up in a side panel while your main session keeps working. Sidechat takes a snapshot of the conversation when you send your first question. You can send selected findings back to the main session or keep the whole discussion in a new tab.
 
-**OpenCode Desktop only** · Community plugin v0.2.0 · [MIT](LICENSE)
+**OpenCode Desktop only** · Community plugin v0.2.1 · [MIT](LICENSE)
+
+Choose **Plan or Build, a model and reasoning effort** for each sidechat. Plan is the default. **Build shares the main session's workspace.** File changes take effect immediately, even if you never merge a message.
 
 Tested on Windows with OpenCode Desktop (Rune) 2.6.7. Sidechat uses the experimental GUI API 1.22. Other desktop versions and operating systems are untested. The panel is unavailable in the terminal and web apps.
 
@@ -12,7 +14,7 @@ Tested on Windows with OpenCode Desktop (Rune) 2.6.7. Sidechat uses the experime
 
 ![The main session is working on sign-in tests while Sidechat suggests three checks for older clients.](docs/images/sidechat-en.png)
 
-*OpenCode Desktop 2.6.7 with a simulated conversation. The main session is still working on the left; the answer is ready on the right.*
+*These examples use OpenCode Desktop 2.6.7, Sidechat v0.2.0 and a simulated conversation. v0.2.1 adds selectors below the input.*
 
 ## Example
 
@@ -31,9 +33,11 @@ If the tests deserve their own task, select **Promote to new session**. The new 
 
 Start with a working OpenCode Desktop session. Sidechat uses its existing service and model settings, so you don't need another API key. Choose one method below, then [enable the plugin](#enable-the-plugin).
 
-### Install from GitHub Releases (recommended)
+**Upgrading from v0.2.0?** Sidechats now default to OpenCode's Plan mode and follow its tool permissions. Build can change shared project files immediately, even if you never merge a reply.
 
-1. Open **Releases → v0.2.0 → Assets** in this repository. Download `opencode-sidechat-0.2.0.zip`. This package requires no Node.js installation.
+### Install from GitHub Releases
+
+1. Open **Releases → v0.2.1 → Assets** in this repository. Download `opencode-sidechat-0.2.1.zip`. This package requires no Node.js installation.
 2. Extract the ZIP and put the enclosed `opencode-sidechat` folder in `%USERPROFILE%\.config\opencode\plugins\`. If Desktop uses `OPENCODE_CONFIG_DIR`, use the `plugins\` folder inside that directory instead. For an existing installation, see [Update or uninstall](#update-or-uninstall).
 3. Check that `plugin.toml` is directly under `plugins\opencode-sidechat\`. Some ZIP tools create an extra folder with the same name.
 
@@ -42,16 +46,16 @@ Start with a working OpenCode Desktop session. Sidechat uses its existing servic
 Give an assistant that can manage files on your computer **this repository's GitHub URL** and the following prompt:
 
 ```text
-Install Sidechat v0.2.0 for OpenCode Desktop on Windows from the GitHub
+Install Sidechat v0.2.1 for OpenCode Desktop on Windows from the GitHub
 repository I provided. Ask for the URL if it's missing. Download only
-opencode-sidechat-0.2.0.zip from that repository's v0.2.0 release.
+opencode-sidechat-0.2.1.zip from that repository's v0.2.1 release.
 Stop unless its SHA-256 matches:
-72268a4148309d5fe3654902c984e84c22a9e61801d7c4edcb1004037a417abf
+9619149b346c5b1ce50ba5377f35a579a56bc471eee0cbc74ae5d0a0be71c220
 
 Use Desktop's OPENCODE_CONFIG_DIR, or %USERPROFILE%\.config\opencode
 if unset. The target is plugins\opencode-sidechat under that directory.
 Extract to a temporary folder first. Check plugin.toml for the ID
-opencode-sidechat and version 0.2.0. The other files must be init.ts,
+opencode-sidechat and version 0.2.1. The other files must be init.ts,
 core.ts, i18n.ts, panel.ts and thread.ts. Stop on links, unexpected files
 or an identity mismatch.
 
@@ -107,7 +111,16 @@ Sidechat follows **Settings → Preferences → Language**. It supports English,
 | **+** or close and reopen | Starts fresh. Earlier answers can finish in the background. |
 | **History** | Reopens a sidechat or draft for the current main session. Clear a standalone draft to remove it. |
 | **Stop** | Stops the current sidechat while the main task continues. |
-| **Archive sidechat** | Removes it from panel history. OpenCode keeps the archived session and its read-only restrictions. |
+| **Archive sidechat** | Removes it from panel history. OpenCode keeps the archived session and its current permissions. |
+
+### Choose a mode, model and reasoning effort
+
+Use the controls below the sidechat input. Each sidechat or draft remembers its own settings. Changes apply when you send the next message. Until then, summaries and promotion use the session's last applied settings. The main session keeps its own settings.
+
+- **Plan / Build**: New and legacy chats start in OpenCode's native Plan mode, which can use tools and write plan files under your project rules. Select Build to edit code. Avoid editing the same file in both sessions. Stopping, archiving or cancelling a merge leaves file edits in place.
+- **Model**: New chats start with the main session's model and effort. Click the model name to search by model or provider. Before switching providers, check that you can share the inherited conversation with the new provider.
+- **Reasoning effort**: The menu lists the selected model's supported options. Changing models keeps a compatible setting or resets to Default. Models without options hide this control.
+- **Tool requests**: Review the action and resources, then select **Allow once** or **Reject**. For questions that require a form, follow the prompt to the sidechat's Desktop tab.
 
 ### Merge into main
 
@@ -119,20 +132,20 @@ An answer and its Q&A share one merge: sending either prevents sending the other
 
 ### Promote to new session
 
-Wait for the reply to finish or select **Stop**, then choose **Promote to new session** and confirm the title. Sidechat restores the permissions captured at the fork, makes the session visible and opens it in a new tab. This needs no additional model request. Unsent drafts remain available separately after promotion or archiving.
+Wait for the reply to finish or select **Stop**, then choose **Promote to new session** and confirm the title. Sidechat makes the session visible and opens it in a new tab with its current permissions. For legacy chats, promotion removes the plugin's read-only restrictions. This needs no additional model request. Unsent drafts remain available separately after promotion or archiving.
 
 ## Permissions and data
 
 | Item | Scope |
 | --- | --- |
-| `server-write` | Lets the plugin create forks, set permissions, send messages, stop generation, rename sessions and archive them. Enable only a source you trust. |
-| Sidechat tools | Only `read`, `grep` and `glob` that the original rules already allow without approval. If the agent cannot be identified, tools are disabled. |
+| `server-write` | Lets the plugin create forks, select modes and models, answer permission requests, migrate legacy permissions, send messages, stop generation, rename sessions and archive them. Enable only a source you trust. |
+| Sidechat tools | OpenCode applies agent, project and session permissions. Allowed actions can run without a prompt. Legacy chats migrate on the next new question. Retries of pending legacy questions retain read-only restrictions. |
 | Context | The model can see copied history, including prior tool results. The panel shows only the source and new exchanges. An in-progress reply may be absent. Later main-session messages do not sync. Both sessions read the same live project files. |
 | Server storage | OpenCode stores the conversation. Other authorized clients may see sidechats hidden from the Desktop session list. |
-| Local storage | Desktop keeps session links, original permissions, source excerpts, titles, timestamps, drafts, merge records and pending promotions. Pending delivery checks also retain the submitted text until resolved or discarded. |
+| Local storage | Desktop keeps session links, mode, model, effort, original permissions, source excerpts, titles, timestamps, drafts, merge records and pending promotions. Pending delivery checks also retain the submitted text until resolved or discarded. |
 | Model costs | Questions and processing a merged message may incur charges. Selecting **Summary** makes an extra model request even if you later cancel. |
 
-Keep secrets and private material out of questions, drafts and previews. Read-only tools cannot hide sensitive information already in the conversation.
+Keep secrets and private material out of questions, drafts and previews. Tool permissions cannot hide sensitive information already in the conversation.
 
 ## FAQ
 

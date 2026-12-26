@@ -5,6 +5,28 @@ import type { Translate } from "./i18n.ts"
 export type Rule = { action: string; resource: string; effect: "allow" | "ask" | "deny" }
 export type Route = { id: string; serverId: string; directory: string; agent?: string }
 export type Origin = { id: string; text: string; busy: boolean }
+export type Model = { providerID: string; id: string; variant?: string }
+export type Choice = { agent: "plan" | "build"; model?: Model }
+export type ModelOption = Model & { name: string; variants: string[] }
+export type Approval = { id: string; sessionID: string; action: string; resources: string[]; message?: string }
+type Agent = { id: string; hidden?: boolean; mode: string; permissions: Rule[] }
+type ModelInfo = Model & { name: string; enabled?: boolean; variants?: { id: string }[] }
+
+// The service supplies "default" even when the client omitted the variant.
+export function modelRef(model: Model, variant = model.variant): Model {
+  const ref: Model = { providerID: model.providerID, id: model.id }
+  if (variant && variant !== "default") ref.variant = variant
+  return ref
+}
+
+export function sameModel(a: Model | undefined, b: Model | undefined) {
+  return !!a && !!b && a.providerID === b.providerID && a.id === b.id
+}
+
+export function switchModel(next: ModelOption, previous?: Model) {
+  return modelRef(next, previous?.variant && next.variants.includes(previous.variant) ? previous.variant : "")
+}
+
 export type Branch = {
   id: string
   original: Rule[] | null
@@ -12,7 +34,8 @@ export type Branch = {
   title?: string
   origin?: Origin
   merged: string[]
-  pending?: { id: string; text: string }
+  native?: boolean
+  pending?: { id: string; text: string; choice?: Choice }
   transfer?: { key: string; text: string; marker?: string }
   promoting?: string
 }
@@ -34,6 +57,7 @@ type Info = {
   id: string
   title?: string
   agent?: string
+  model?: Model
   fork?: { sessionID: string; boundary?: { type: "through" | "before"; messageID: string } }
   permissions?: Rule[]
   time?: { archived?: number }
@@ -86,7 +110,7 @@ function origin(latest: Message[], fork: Info["fork"]): Origin | undefined {
 export function readOnly(agent: Rule[], original: Rule[] | null): Rule[] {
   const rules: Rule[] = [{ action: "*", resource: "*", effect: "deny" }]
   // OpenCode evaluates the last matching rule. Replay only these three
-  // actions, preserving path restrictions. No approvals in the side panel.
+  // actions to identify the legacy overlay, preserving path restrictions.
   for (const rule of [...agent, ...(original || [])]) {
     for (const action of ["read", "grep", "glob"]) {
       const pattern = rule.action.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")
@@ -167,27 +191,100 @@ export function sessions(route: Route, request: Request, encode: (s: string) => 
         source = origin(recent.data, data.fork)
       } catch { /* The panel can display the session title alone. */ }
     }
-    return { id: data.id, original: data.permissions || null, merged: [], origin: source }
+    return { id: data.id, original: data.permissions || null, merged: [], origin: source, native: true }
   }
 
-  async function prompt(side: Branch, id: string, text: string, beforeSend?: () => void) {
-    const info = await check(side)
-    const agent = info.agent || route.agent
-    const query = `location[directory]=${encode(info.location.directory)}`
-    const agents = await request<Reply<{ id: string; permissions: Rule[] }[]>>("GET", `/api/agent?${query}`)
-    const config = agents.data?.find(a => a.id === agent)
-    // Missing agent configuration must not open access to tools.
-    const permissions = config ? readOnly(config.permissions, side.original) : readOnly([], null)
-    const title = t("side") + " · " + brief(text, 36)
-    await request("PATCH", path(side), !side.first || side.first === id ? { permissions, title } : { permissions })
-    if (!sameRules(permissions, (await check(side)).permissions)) {
+  const location = (directory: string) => `?location[directory]=${encode(directory)}`
+  async function models(directory: string): Promise<ModelOption[]> {
+    const { data } = await request<Reply<ModelInfo[]>>("GET", "/api/model" + location(directory))
+    // Keep provider headers, settings and request bodies out of plugin state.
+    return data.filter(m => m.enabled !== false).map(m => ({
+      providerID: m.providerID, id: m.id, name: m.name || m.id,
+      variants: (m.variants || []).map(v => v.id).filter(id => id && id !== "default"),
+    }))
+  }
+
+  async function catalog(side?: Branch) {
+    const info = side ? await check(side) : (await request<Reply<Info>>("GET", main)).data
+    const directory = info.location.directory
+    const list = await models(directory)
+    const model = info.model || (await request<Reply<ModelInfo | null>>("GET", "/api/model/default" + location(directory))).data
+    return { list, model: model ? modelRef(model) : undefined }
+  }
+
+  async function verifyLegacy(side: Branch, info: Info, agents?: Agent[]) {
+    if (side.native) throw new Error(t("permissions"))
+    if (sameRules(readOnly([], null), info.permissions)) return
+    const list = agents || (await request<Reply<Agent[]>>("GET", "/api/agent" + location(info.location.directory))).data
+    const previous = list.find(a => a.id === (info.agent || route.agent))
+    if (!previous || !sameRules(readOnly(previous.permissions, side.original), info.permissions)) {
       throw new Error(t("permissions"))
     }
+  }
+
+  async function prompt(side: Branch, id: string, text: string, beforeSend?: (applied: Choice) => void,
+    selection: Choice = { agent: "plan" }) {
+    const info = await check(side)
+    const directory = info.location.directory
+    const agents = (await request<Reply<Agent[]>>("GET", "/api/agent" + location(directory))).data
+    const { agent, model } = side.pending?.choice || selection
+    if ((agent !== "plan" && agent !== "build") ||
+        !agents.some(a => a.id === agent && !a.hidden && (a.mode === "primary" || a.mode === "all"))) {
+      throw new Error(t("noAgent"))
+    }
+    const oldRetry = !!side.pending && !side.pending.choice
+    const wanted = oldRetry ? info.model : model || info.model
+    if (wanted) {
+      const entry = (await models(directory)).find(m => sameModel(m, wanted))
+      if (!entry || (modelRef(wanted).variant && !entry.variants.includes(wanted.variant!))) {
+        throw new Error(t("noModel"))
+      }
+    }
+    // A v0.2 retry was confirmed under stricter rules. Never replay it as
+    // a native Plan/Build request. A fresh send can migrate a known overlay.
+    const permissions = oldRetry ? info.permissions || [] : side.original || []
+    const restore = !sameRules(permissions, info.permissions)
+    if (restore || oldRetry) await verifyLegacy(side, info, agents)
+    const active = await request<Reply<Record<string, unknown>>>("GET", "/api/session/active")
+    if (active.data[side.id]) throw new Error(t("busy"))
+    // Recognizing a legacy overlay depends on the previous agent. Complete
+    // that step first so a dropped /agent response cannot strand the chat.
+    // The first title was already written before a pending prompt was saved.
+    const rename = !side.first && !side.pending
+    if (rename || restore) await request("PATCH", path(side), {
+      ...(rename ? { title: t("side") + " · " + brief(text, 36) } : {}), ...(restore ? { permissions } : {}),
+    })
+    if (!oldRetry && agent !== info.agent) await request("POST", `${path(side)}/agent`, { agent })
+    if (!oldRetry && wanted && (!sameModel(info.model, wanted) || modelRef(wanted).variant !== (info.model && modelRef(info.model).variant))) {
+      await request("POST", `${path(side)}/model`, { model: modelRef(wanted) })
+    }
+    const applied = await check(side)
+    if (!sameRules(permissions, applied.permissions)) {
+      throw new Error(t("permissions"))
+    }
+    if ((!oldRetry && applied.agent !== agent) || (wanted && (!sameModel(wanted, applied.model) ||
+        modelRef(wanted).variant !== modelRef(applied.model!).variant))) throw new Error(t("notApplied"))
+    if (!oldRetry) side.native = true
     // A new fork has a synthetic notice waiting. Consume it in the same
     // turn as the question: queue here would run a paid notice-only turn.
-    beforeSend?.()
+    beforeSend?.({ agent, model: wanted && modelRef(wanted) })
     const { data } = await request<Reply<InboxItem>>("POST", `${path(side)}/prompt`, { id, text, delivery: "steer" })
     if (match(data, side.id, { id, text }, t) !== "matched") throw new Error(t("mismatch"))
+  }
+
+  async function approvals(side: Branch) {
+    const { data } = await request<Reply<Approval[]>>("GET", `${path(side)}/permission`)
+    return data.filter(a => a.sessionID === side.id && /^per_[\w-]+$/.test(a.id))
+  }
+
+  async function decide(side: Branch, approval: Approval, decision: "once" | "reject") {
+    await check(side)
+    const pending = (await approvals(side)).find(a => a.id === approval.id)
+    if (!pending || approval.sessionID !== side.id || pending.action !== approval.action ||
+        JSON.stringify(pending.resources) !== JSON.stringify(approval.resources) || pending.message !== approval.message) {
+      throw new Error(t("expired"))
+    }
+    await request("POST", `${path(side)}/permission/${pending.id}/reply`, { decision })
   }
 
   // Read the queue first: a user prompt moves from inbox to history, never backwards.
@@ -211,7 +308,7 @@ export function sessions(route: Route, request: Request, encode: (s: string) => 
   }
 
   async function history(side: Branch) {
-    await check(side)
+    const info = await check(side)
     const messages: Message[] = []
     let query = "order=desc&limit=60"
     // A fork rewrites inherited message IDs. Only the first prompt we sent
@@ -244,7 +341,13 @@ export function sessions(route: Route, request: Request, encode: (s: string) => 
         lines.push({ id: item.id, role: "user", text: item.payload.text || "", done: false })
       }
     }
-    return { lines, busy, error }
+    const approval = (await approvals(side))[0]
+    // The list endpoint returns only pending forms, without the detail endpoint's state.
+    const forms = !approval
+      ? await request<Reply<{ sessionID: string }[]>>("GET", `${path(side)}/form`)
+      : undefined
+    const question = !!forms?.data.some(f => f.sessionID === side.id)
+    return { lines, busy, error, approval, question, runningAgent: busy ? info.agent : undefined }
   }
 
   async function interrupt(side: Branch) {
@@ -282,10 +385,12 @@ export function sessions(route: Route, request: Request, encode: (s: string) => 
     const info = await check(side)
     // The desktop JSON bridge can omit a null field. [] explicitly clears
     // our override when the original session used only agent defaults.
-    const permissions = side.original || []
+    const permissions = (side.native ? info.permissions : side.original) || []
+    const restore = !sameRules(permissions, info.permissions)
+    if (restore) await verifyLegacy(side, info)
     // A previous attempt may have committed before the connection failed.
-    if (info.title === title.trim() && sameRules(permissions, info.permissions)) return
-    await request("PATCH", path(side), { title: title.trim(), permissions })
+    if (info.title === title.trim() && !restore) return
+    await request("PATCH", path(side), { title: title.trim(), ...(restore ? { permissions } : {}) })
     const updated = await check(side)
     if (!sameRules(permissions, updated.permissions)) {
       throw new Error(t("restoreFailed"))
@@ -298,5 +403,5 @@ export function sessions(route: Route, request: Request, encode: (s: string) => 
     await request("PATCH", path(side), { archived: true })
   }
 
-  return { fork, prompt, receipt, history, interrupt, merge, summarize, promote, archive }
+  return { fork, catalog, prompt, approvals, decide, receipt, history, interrupt, merge, summarize, promote, archive }
 }

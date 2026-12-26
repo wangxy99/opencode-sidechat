@@ -1,7 +1,7 @@
 #:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
 id = "opencode-sidechat"
 name = "OpenCode Sidechat"
-version = "0.2.0"
+version = "0.2.1"
 contract = "1.22"
 entry = "init.ts"
 description = "Ask follow-up questions in a side panel and merge selected answers into the main session."

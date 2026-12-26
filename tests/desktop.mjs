@@ -3,7 +3,7 @@ import { spawn } from "node:child_process"
 import { once } from "node:events"
 import { createInterface } from "node:readline"
 import { resolve, join } from "node:path"
-import { copyFileSync, mkdirSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs"
 import { setTimeout as delay } from "node:timers/promises"
 import { isolated } from "./server.mjs"
 import { recovery } from "./recovery.mjs"
@@ -19,7 +19,7 @@ async function desktop({ url, cwd, desktopEnv, pluginDir }, main, restart, run) 
     ...(installed && !pluginDir ? [] : ["--plugin-dir", pluginDir || plugin]),
     "--theme", restart ? "light" : "dark", "--scale", "1", "--size", "1520x850",
     "--tab-layout", "vertical",
-    "--reduced-motion", "--realtime", "--max-duration", "50", "--inspect-socket", "stdin",
+    "--reduced-motion", "--realtime", "--max-duration", "90", "--inspect-socket", "stdin",
   ], { env: desktopEnv, cwd, windowsHide: true })
   let next = 0
   const calls = new Map()
@@ -82,7 +82,7 @@ async function client(sandbox, main, restart, run) {
       // The host initially paints an 800px pane and then applies our 420px width.
       // Clicking its initial center can land outside the resized text field.
       const { bounds: [x, y, w, h] } = await find(label, true,
-        n => label !== "输入追问…" || (n.bounds[2] > 0 && n.bounds[2] <= 420))
+        n => !["输入追问…", "Ask a follow-up…"].includes(label) || (n.bounds[2] > 0 && n.bounds[2] <= 420))
       await input({ type: "click", x: x + w * dx, y: y + h * dy })
     }
     async function snap(name) {
@@ -117,6 +117,7 @@ await isolated(async sandbox => {
   const { data: main } = await request("POST", "/api/session", {
     location: { directory: cwd }, title: "Desktop test", agent: "build", model: { providerID: "fixture", id: "demo" },
   })
+  await request("PATCH", `/api/session/${main.id}`, { permissions: [{ action: "edit", resource: "*", effect: "ask" }] })
   await request("POST", `/api/session/${main.id}/prompt`, { text: "Main test context" })
   let before
   let side
@@ -125,16 +126,18 @@ await isolated(async sandbox => {
     assert.ok(!faults)
     await client({ ...sandbox, pluginDir: resolve(legacy) }, main, false, async ({ find, click, input }) => {
       await find("Desktop test")
-      await click("侧边追问 · /sidechat")
-      await click("输入追问…")
+      const english = existsSync(join(legacy, "i18n.ts"))
+      const field = english ? "Ask a follow-up…" : "输入追问…"
+      await click(english ? "Sidechat · /sidechat" : "侧边追问 · /sidechat")
+      await click(field)
       await delay(160)
       await input({ type: "type", text: "Legacy question" })
-      await click("发送")
-      await find("合入主会话")
-      await click("输入追问…")
+      await click(english ? "Send" : "发送")
+      await find(english ? "Merge into main" : "合入主会话")
+      await click(field)
       await delay(160)
       await input({ type: "type", text: "Legacy unsent text" })
-      await find("输入追问…", true, n => n.value === "Legacy unsent text")
+      await find(field, true, n => n.value === "Legacy unsent text")
       await delay(450)
     })
     if (installed) sandbox.installPlugin(plugin)
@@ -188,6 +191,13 @@ await isolated(async sandbox => {
         await find("合入主会话")
         await find("Legacy question")
         assert.equal((await find("输入追问…")).value, "Legacy unsent text")
+        await find("模式: Plan")
+        await click("发送")
+        await find("Legacy unsent text")
+        await find("归档侧聊", true)
+        const migrated = (await request("GET", "/api/session")).data.find(s => s.fork?.sessionID === main.id)
+        assert.equal(migrated.agent, "plan")
+        assert.ok(!migrated.permissions?.some(r => r.action === "*" && r.effect === "deny"))
         await click("归档侧聊")
         await click("归档侧聊")
         await find("想顺便问点什么？")
@@ -220,11 +230,30 @@ await isolated(async sandbox => {
       await find("合入主会话")
       await click("新建侧聊")
       await blank()
+      await click("模式: Plan")
+      await click("Build")
+      await find("Build 会直接修改与主会话共享的项目文件。")
+      await click("模型: Fixture / Demo")
+      await click("搜索模型或提供商")
+      await delay(180)
+      await input({ type: "type", text: "alt" })
+      await find("搜索模型或提供商", true, n => n.value === "alt")
+      await snap("models")
+      await click("Fixture / Alternate")
+      await click("推理强度: Medium")
+      await snap("effort")
+      await click("High")
+      await find("推理强度: High")
       await click("输入追问…")
       await delay(160)
       await input({ type: "type", text: "SLOW second branch" })
       await click("发送")
       await find("停止", true)
+      await click("模式: Build")
+      await click("Plan")
+      await click("推理强度: High")
+      await click("Low")
+      await find("下方设置对下一条消息生效。")
       await click("侧边追问 · /sidechat")
       await delay(200)
       await click("侧边追问 · /sidechat")
@@ -238,11 +267,23 @@ await isolated(async sandbox => {
       await click("历史")
       await snap("branches")
       await click("继续侧聊：SLOW second branch")
+      await find("模式: Plan")
+      await find("模型: Fixture / Alternate")
+      await find("推理强度: Low")
       await find("合入主会话", true)
       const all = await forks()
       assert.equal(all.length, 2)
       const second = all.find(s => s.title.includes("second branch"))
       assert.equal(second.outcome, "succeeded")
+      assert.equal(second.agent, "build")
+      assert.equal(second.model.variant, "high")
+      const sent = sandbox.requests.find(r => r.messages.at(-1)?.content === "SLOW second branch")
+      assert.equal(sent.model, "alternate")
+      assert.equal(sent.reasoning_effort, "high")
+      const unchanged = (await request("GET", `/api/session/${main.id}`)).data
+      assert.equal(unchanged.model.id, "demo")
+      assert.equal(unchanged.agent, "build")
+      console.log("PASS Build, searchable models, effort, next-turn selections and main isolation")
       assert.ok(!sandbox.requests.find(r => r.messages.at(-1)?.content === "SLOW second branch")
         .messages.some(m => JSON.stringify(m.content).includes("Side question")))
       await resume("Side question")
@@ -286,6 +327,37 @@ await isolated(async sandbox => {
     await blank()
     await resume("Standalone draft")
     assert.equal((await find("输入追问…")).value, "Standalone draft")
+    await resume("SLOW second branch")
+    await find("模式: Plan")
+    await find("推理强度: Low")
+    await click("输入追问…")
+    await delay(180)
+    await input({ type: "type", text: "Use next settings" })
+    await click("发送")
+    await find("Use next settings")
+    await find("归档侧聊", true)
+    const previous = (await request("GET", "/api/session")).data.find(s => s.title.includes("second branch"))
+    assert.equal(previous.agent, "plan")
+    assert.equal(previous.model.variant, "low")
+    assert.equal(sandbox.requests.find(r => r.messages.at(-1)?.content === "Use next settings").reasoning_effort, "low")
+    const permission = `/api/session/${previous.id}/permission`
+    await click("模式: Plan")
+    await click("Build")
+    for (const decision of ["拒绝", "允许一次"]) {
+      await click("输入追问…")
+      await delay(180)
+      await input({ type: "type", text: "Write fixture file" })
+      await click("发送")
+      await find("等待授权 · edit")
+      assert.ok((await request("GET", permission)).data[0].resources.some(p => p.endsWith("fixture.txt")))
+      assert.equal(existsSync(join(cwd, "fixture.txt")), false)
+      await snap(decision === "拒绝" ? "approval" : "approval-once")
+      await click(decision)
+      await find("归档侧聊", true)
+      assert.deepEqual((await request("GET", permission)).data, [])
+    }
+    assert.equal(readFileSync(join(cwd, "fixture.txt"), "utf8").trim(), "approved")
+    console.log("PASS persisted Plan and Low on next request, reject and allow once")
     await resume("Side question")
     await find("已合入")
     await snap("restore")
@@ -316,7 +388,8 @@ await isolated(async sandbox => {
     assert.deepEqual((promoted.permissions || []).filter(desktopTools), before.filter(desktopTools))
     const calls = sandbox.requests.filter(r => r.stream && r.messages.at(-1)?.content === "Side question")
     assert.equal(calls.length, 1)
-    assert.deepEqual(calls[0].tools.map(t => t.function.name).sort(), ["glob", "grep", "read"])
+    assert.equal(promoted.agent, "plan")
+    assert.ok(calls[0].tools.some(t => t.function.name === "shell"))
     await click(`sec-tab-${main.id}`)
     await find("想顺便问点什么？")
     await click(`sec-tab-${side.id}`)
@@ -364,6 +437,31 @@ await isolated(async sandbox => {
     await find("合入主会话")
     assert.equal((await getMessages(main.id)).filter(m => m.type === "user").length, 2)
     console.log("PASS /sidechat with arguments, transient summary preview and cancel")
+    const fromSlash = (await request("GET", "/api/session")).data.find(s => s.title.includes("From slash"))
+    const formPath = `/api/session/${fromSlash.id}/form`
+    await request("POST", formPath, {
+      title: "Fixture form", fields: [{ key: "ok", type: "boolean", title: "Fixture question" }],
+    })
+    await click("在标签页中回答问题")
+    const question = await find("Fixture question")
+    await snap("form")
+    // Desktop immediately submits a single boolean field when an option is clicked.
+    const [x, y, , h] = question.bounds
+    await input({ type: "click", x: x + 18, y: y + h + 19 })
+    await find("prompt")
+    assert.deepEqual((await request("GET", formPath)).data, [])
+    await click(`sec-tab-${main.id}`)
+    await find("想顺便问点什么？")
+    await resume("From slash")
+    await find("归档侧聊", true)
+    await click("输入追问…")
+    await delay(180)
+    await input({ type: "type", text: "After form" })
+    await click("发送")
+    await find("After form")
+    await find("归档侧聊", true)
+    assert.ok((await getMessages(fromSlash.id)).some(m => m.text === "After form"))
+    console.log("PASS native form tab, return to main and continue the same sidechat")
   })
   if (faults) await recovery(sandbox, main, client)
 }, installed && !legacy ? plugin : undefined)

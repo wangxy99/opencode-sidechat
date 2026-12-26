@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { brief, excerpt, mergeKey, readOnly, routeKey, sessions, toLines } from "../gui/core.ts"
+import { brief, excerpt, mergeKey, modelRef, readOnly, routeKey, sessions, switchModel, toLines } from "../gui/core.ts"
 import { historyEntries } from "../gui/thread.ts"
 import { languages, messages, resolveLanguage, translator } from "../gui/i18n.ts"
 
@@ -189,11 +189,12 @@ test("cursor traversal stops at the first question, unknown boundary exposes no 
   const api = sessions(main, async (_, path) => {
     if (path.endsWith(side.id)) return { data: info }
     if (path.endsWith("/inbox")) return { data: [{ type: "synthetic" }] }
+    if (path.endsWith("/permission") || path.endsWith("/form")) return { data: [] }
     if (path.endsWith("/active")) return { data: { [main.id]: { type: "running" } } }
     if (path.endsWith("?cursor=x%2By")) return { data: [a, first, reply("old", "parent")] }
     return { data: [b, second], cursor: { next: "x+y" } }
   }, encodeURIComponent)
-  assert.deepEqual(await api.history(side), { lines, busy: false, error: "" })
+  assert.deepEqual(await api.history(side), { lines, busy: false, error: "", approval: undefined, question: false, runningAgent: undefined })
   assert.deepEqual((await api.history({ ...side, first: "msg_lost" })).lines, [])
 })
 
@@ -224,14 +225,92 @@ test("promotion refuses to release the branch until permission restoration is ve
   await assert.rejects(api.promote(side, " New "), /权限恢复/)
 })
 
-test("a successful PATCH without the expected restrictions must not start a model call", async () => {
+test("native promotion keeps current permissions; unrecognized legacy overrides are never removed", async () => {
+  const data = { ...info, title: "old", permissions: [{ action: "edit", resource: "*", effect: "deny" }] }
+  const api = sessions(main, async (method, path, body) => {
+    if (path.startsWith("/api/agent?")) return { data: [] }
+    if (method === "PATCH") {
+      assert.deepEqual(body, { title: "New" })
+      data.title = body.title
+    }
+    return { data }
+  }, encodeURIComponent)
+  await assert.rejects(api.promote(side, "New"), /权限/)
+  assert.equal(data.title, "old")
+  await api.promote({ ...side, native: true }, "New")
+  assert.equal(data.title, "New")
+})
+
+test("retries retain the confirmed settings and legacy retries keep their old model and restrictions", async () => {
+  for (const legacy of [true, false]) {
+    const model = { providerID: "fixture", id: "old", variant: "high" }
+    const choice = { agent: "build", model }
+    const pending = { id: first.id, text: first.text, choice: legacy ? undefined : choice }
+    const branch = { ...side, native: !legacy, pending }
+    const data = { ...info, agent: "build", model, permissions: legacy ? readOnly([], null) : [] }
+    const writes = []
+    const api = sessions(main, async (method, path, body) => {
+      if (path.startsWith("/api/model?")) return { data: [{ ...model, variants: [{ id: "high" }] }] }
+      if (path.startsWith("/api/agent?")) return { data: ["build", "plan"].map(id => ({ id, mode: "primary" })) }
+      if (path.endsWith("/active")) return { data: {} }
+      if (method === "GET") return { data }
+      writes.push([path, body])
+      return { data: { id: first.id, sessionID: side.id, type: "user", payload: { text: first.text } } }
+    }, encodeURIComponent)
+    await api.prompt(branch, first.id, first.text, undefined, { agent: "plan", model: { ...model, id: "different" } })
+    assert.equal(branch.native, !legacy)
+    assert.deepEqual(writes, [[`/api/session/${side.id}/prompt`, { id: first.id, text: first.text, delivery: "steer" }]])
+  }
+})
+
+test("a missing Plan agent must never silently run Build", async () => {
   const writes = []
   const api = sessions(main, async (method, path, body) => {
     if (method === "GET") return { data: path.startsWith("/api/agent?") ? [] : info }
     writes.push([method, path, body.permissions])
   }, encodeURIComponent)
-  await assert.rejects(api.prompt(side, "msg_retry", "question", () => assert.fail("marked as pending")), /只读权限/)
-  assert.deepEqual(writes, [["PATCH", "/api/session/ses_side", readOnly([], null)]])
+  await assert.rejects(api.prompt(side, "msg_retry", "question", () => assert.fail("marked as pending")), /模式/)
+  assert.deepEqual(writes, [])
+})
+
+test("switching models retains compatible effort and drops unsupported variants and provider metadata", () => {
+  const current = { providerID: "a", id: "code", variant: "high" }
+  const next = { providerID: "b", id: "code", name: "Code", headers: {}, variants: ["low", "high"] }
+  assert.deepEqual(switchModel(next, current), { ...current, providerID: "b" })
+  const basic = { providerID: "b", id: "code" }
+  assert.deepEqual(switchModel({ ...next, variants: [] }, current), basic)
+  assert.deepEqual(modelRef(next, "default"), basic)
+})
+
+test("refuse changed permissions, stale models and unconfirmed mode changes without sending", async () => {
+  for (const problem of ["rules", "model", "agent"]) {
+    const writes = []
+    const api = sessions(main, async (method, path) => {
+      if (method !== "GET") return writes.push(path)
+      if (path.startsWith("/api/agent?")) return { data: [{ id: "plan", mode: "primary" }] }
+      if (path.startsWith("/api/model?")) return { data: [{ providerID: "b", id: "code", enabled: false }] }
+      if (path.endsWith("/active")) return { data: {} }
+      return { data: { ...info, agent: "build", permissions: problem === "rules" ? readOnly([], null) : [] } }
+    }, encodeURIComponent)
+    await assert.rejects(api.prompt({ ...side, native: true }, "msg_retry", "question",
+      () => assert.fail("marked as pending"), { agent: "plan", model: problem === "model" ? { providerID: "b", id: "code" } : undefined }),
+      /权限|未能确认|不可用/)
+    assert.deepEqual(writes, problem === "agent" ? ["/api/session/ses_side/agent"] : [])
+  }
+})
+
+test("only an unchanged permission request in this fork may be approved", async () => {
+  const approval = { id: "per_one", sessionID: side.id, action: "edit", resources: ["one"] }
+  const writes = []
+  const api = sessions(main, async (method, path, body) => {
+    if (method !== "GET") return writes.push([path, body])
+    return { data: path.endsWith("/permission") ? [approval] : info }
+  }, encodeURIComponent)
+  for (const change of [{ sessionID: main.id }, { id: "per_other" }, { resources: ["two"] }]) {
+    await assert.rejects(api.decide(side, { ...approval, ...change }, "once"), /失效/)
+  }
+  await api.decide(side, approval, "reject")
+  assert.deepEqual(writes, [["/api/session/ses_side/permission/per_one/reply", { decision: "reject" }]])
 })
 
 test("delivery check reads the correct queue before history and compares the exact confirmed edit", async () => {

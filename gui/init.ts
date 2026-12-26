@@ -109,8 +109,18 @@ export default plugin.defineWindow((ctx) => {
     for (const thread of Object.values(threads)) thread.onEvent(event)
     if (browsing && event.type.startsWith("session.execution.")) changed.Fire()
   })
+  for (const prefix of ["permission.", "form."]) {
+    server.OnEvent(prefix, { server: "*" }).Connect(event => {
+      for (const thread of Object.values(threads)) thread.onEvent(event)
+      if (browsing) changed.Fire()
+    })
+  }
+  ctx.GetService("Models").Changed.Connect(() => active?.loadModels())
   server.Connected.Connect(connected => {
-    if (connected) active?.refresh()
+    if (connected) {
+      active?.loadModels()
+      active?.refresh()
+    }
   })
   host.RoutedChanged.Connect(main => {
     if (active && (!main || routeKey(main) !== routeKey(active.main))) leave()
@@ -176,7 +186,9 @@ export default plugin.defineWindow((ctx) => {
             const { side, draft } = record
             const info = side && host.Get(side.id, main.serverId)
             const title = side?.title || info?.title?.replace(/^(侧聊|側聊|Sidechat) · /, "") || brief(draft, 48) || t("older")
-            const status = side?.promoting ? t("pendingPromotion") : side?.transfer ? t("pendingMerge") :
+            const status = info?.status === "waiting-permission" ? t("approval") :
+              info?.status === "waiting-question" ? t("answerInTab") :
+              side?.promoting ? t("pendingPromotion") : side?.transfer ? t("pendingMerge") :
               side?.pending ? t("pendingQuestion") : info?.busy || threads[key]?.state.running ? t("busy") :
                 draft ? t("draft") : side?.merged.length ? t("merged") : ""
             const updated = record.updated || info?.updated

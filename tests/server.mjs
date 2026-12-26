@@ -39,6 +39,13 @@ export async function isolated(run, plugin) {
         choices: [{ index: 0, delta, finish_reason }], ...(finish_reason && { usage }) }
       res.write(`data: ${JSON.stringify(chunk)}\n\n`)
     }
+    if (last === "Write fixture file" && request.messages.at(-1).role === "user") {
+      emit({ role: "assistant", tool_calls: [{ index: 0, id: "call_fixture", type: "function",
+        function: { name: "write", arguments: JSON.stringify({ path: "fixture.txt", content: "approved" }) } }] })
+      emit({}, "tool_calls")
+      res.end("data: [DONE]\n\n")
+      return
+    }
     emit({ role: "assistant", content: text.slice(0, 5) })
     if (JSON.stringify(last).includes("SLOW")) await delay(1800)
     emit({ content: text.slice(5) })
@@ -58,7 +65,9 @@ export async function isolated(run, plugin) {
     model: "fixture/demo",
     providers: { fixture: { name: "Fixture", env: ["FIXTURE_KEY"],
       package: "@opencode/ai/providers/openai-compatible",
-      settings: { baseURL: `http://127.0.0.1:${mockPort}/v1` }, models: { demo: { name: "Demo" } } } }
+      settings: { baseURL: `http://127.0.0.1:${mockPort}/v1` }, models: {
+        demo: { name: "Demo" }, alternate: { name: "Alternate" },
+      } } }
   }
   writeFileSync(join(cwd, "opencode.json"), JSON.stringify(config))
   const env = { ...Object.fromEntries(Object.entries(process.env).filter(([key]) =>
