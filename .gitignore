@@ -1,0 +1,42 @@
+# Dependencies, build output and local packages
+node_modules/
+coverage/
+dist/
+*.tgz
+*.zip
+*.tmp
+
+# Local test runs, logs and service data
+.test-output/
+*.log
+*.har
+*.dmp
+*.sqlite*
+*.db
+*.db-*
+
+# Local settings, sessions and credentials
+.env
+.env.*
+.npmrc
+.opencode/
+opencode.json
+opencode.jsonc
+auth.json
+service.json
+.sidechat-backups/
+.sidechat-stage-*/
+*.pem
+*.key
+*.pfx
+*.p12
+*.local
+
+# Editors and OS files
+.vscode/
+.idea/
+*.code-workspace
+*.swp
+.DS_Store
+Thumbs.db
+Desktop.ini

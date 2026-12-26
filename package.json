@@ -1,0 +1,26 @@
+{
+  "name": "opencode-sidechat",
+  "version": "0.2.0",
+  "license": "MIT",
+  "description": "Side conversations for OpenCode Desktop with editable merges and session promotion",
+  "type": "module",
+  "exports": {
+    "./gui-experimental": "./gui/plugin.toml"
+  },
+  "files": ["gui/plugin.toml", "gui/init.ts", "gui/core.ts", "gui/panel.ts", "gui/thread.ts", "gui/i18n.ts"],
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs",
+    "pack:zip": "powershell.exe -NoProfile -File scripts/pack.ps1",
+    "pack:source": "powershell.exe -NoProfile -File scripts/pack.ps1 -Source",
+    "plugin:status": "node scripts/plugin.mjs status",
+    "plugin:install": "node scripts/plugin.mjs install",
+    "plugin:update": "node scripts/plugin.mjs update",
+    "plugin:uninstall": "node scripts/plugin.mjs uninstall",
+    "dev": "powershell.exe -NoProfile -File scripts/dev.ps1"
+  },
+  "devDependencies": {
+    "@opencode/plugin": "2.6.7",
+    "typescript": "5.9.3"
+  }
+}
