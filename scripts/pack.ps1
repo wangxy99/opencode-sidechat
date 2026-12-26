@@ -14,6 +14,7 @@ if ($Source) {
     $files += @(
         '.gitignore', 'LICENSE', 'package.json', 'package-lock.json', 'tsconfig.json',
         'README.md', 'CHANGELOG.md', 'AGENTS.md', 'CONTEXT.md', 'CONVENTIONS.md', 'TASKS.md',
+        'docs/images/sidechat.png', 'docs/images/merge.png', 'docs/images/history.png',
         'scripts/dev.ps1', 'scripts/pack.ps1', 'scripts/plugin.mjs',
         'tests/core.test.mjs', 'tests/plugin.test.mjs', 'tests/server.mjs',
         'tests/integration.mjs', 'tests/desktop.mjs', 'tests/recovery.mjs'

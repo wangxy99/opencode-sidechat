@@ -199,12 +199,12 @@
 - `npm.cmd run pack:source` 仅打包 `scripts/pack.ps1` 中明确列出的源码、脚本、测试、清单、锁文件和文档。新增文件时逐项审查后再加入清单。解压后以含 `package.json` 的目录作为仓库根目录。
 - 提交前核对 `git status --short`、`git diff --cached --name-only` 和 `git diff --cached`。忽略规则无法移除已跟踪的文件。若存在历史提交，还需单独检查历史与作者信息。
 - 在本地检查 `git var GIT_AUTHOR_IDENT` 和 `git var GIT_COMMITTER_IDENT`，不要把输出贴到公开页面。如需隐藏个人邮箱，在首次提交前使用公开昵称及 GitHub 设置中提供的 [noreply 地址](https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address)。网页上传也应检查邮箱隐私设置。
-- 仅分享已审查的发布物。截图、用户设置、临时服务认证、测试失败日志和旧压缩包均可能包含隐私信息，不随源码上传。
+- 仅分享已审查的发布物。README 配图仅限隔离环境的虚构示例，裁剪后逐张检查画面、清除元数据，放在 `docs/images/`。原始截图、用户设置、临时服务认证、测试失败日志和旧压缩包不随源码上传。
 - 发布前执行类型检查、单元测试、服务集成测试、桌面交互测试。
 - 插件 ZIP 保留单层 `opencode-sidechat/`，其下直接放清单及五个模块。
 - 核对解压内容与源码逐文件一致，再设置 `SIDECHAT_TEST_DIR` 做桌面回归。
 - npm 包使用 `./gui-experimental` 导出清单；检查打包文件清单。
-- 发布物不得带测试凭据、临时配置、截图、开发依赖或用户状态。
+- 发布物不得带测试凭据、临时配置、原始截图、开发依赖或用户状态。文档配图只进入源码包，插件安装包仍只含运行文件。
 - 生成本地包不会自动安装插件或上传注册表。
 - 安装管理脚本只管理已核对身份和文件清单的插件目录。更新、卸载时先移入扫描路径以外的备份目录。
 - 安装测试使用临时 `OPENCODE_CONFIG_DIR`；用户授权安装后，真实环境仍由用户本人核对 `server-write` 权限。

@@ -6,7 +6,24 @@
 
 已验证：Windows、OpenCode Desktop (Rune) 与 CLI 2.6.7。使用实验性 GUI 接口 1.22，其他版本和平台尚未验证。
 
-[English quick start](#english-quick-start) · [安装](#安装) · [使用](#使用) · [权限与数据](#权限与数据) · [常见问题](#常见问题) · [开发与测试](#开发与测试) · [更新记录](CHANGELOG.md)
+[English quick start](#english-quick-start) · [使用示例](#使用示例) · [安装](#安装) · [使用](#使用) · [权限与数据](#权限与数据) · [常见问题](#常见问题) · [开发与测试](#开发与测试) · [更新记录](CHANGELOG.md)
+
+![OpenCode Desktop 左侧的登录模块重构仍在工作，右侧已列出旧客户端的三项兼容性测试](docs/images/sidechat.png)
+
+*左边继续写测试，右边已经给出三条兼容性建议。截图来自 OpenCode Desktop 2.6.7，使用本地模拟对话。*
+
+## 使用示例
+
+主会话正在重构登录模块。按 `Ctrl+Shift+J` 打开侧栏，或直接在主会话输入 `/sidechat 旧客户端需要补哪些兼容性测试？`。侧聊已经知道你在改登录流程，可以接着问「怎么验证并发刷新只执行一次？」。
+
+| 选两条建议发回主会话 | 稍后接着聊 |
+| --- | --- |
+| ![合入预览：已把三项建议编辑为两条测试要求，等待确认](docs/images/merge.png) | ![侧聊历史：两条独立追问和一条未发送的上线方案草稿](docs/images/history.png) |
+| 点击 **合入主会话**，删掉暂时用不到的建议，再点 **确认合入**。主任务忙时，消息会排队。 | 点 **＋** 另开一条侧聊。下次打开侧栏，从 **历史** 找回这个主会话下的追问和草稿。 |
+
+如果想把兼容性测试交给单独的会话继续做，选择 **升为新会话**。新标签页会保留分叉时的上下文和后续讨论。
+
+**合入会发送一条用户消息。** 主会话可能根据这条消息采取行动。合入不会修改历史消息或执行 Git 合并。
 
 ## English quick start
 
@@ -18,17 +35,6 @@ Ask a question in a separate panel while the main session keeps working. Sidecha
 4. **Merge into main** lets you edit and send a message. A busy main session queues it. You can also promote the entire sidechat to its own tab.
 
 The plugin follows **Settings → Preferences → Language**. It supports English, Simplified Chinese and Traditional Chinese, with English as the fallback. Changing the interface language leaves your conversations and drafts intact.
-
-## 使用示例
-
-假设主会话正在重构一个登录模块。你想先弄清楚旧客户端会受什么影响，又不想打断重构。
-
-1. 在主会话输入 `/sidechat 哪些旧客户端可能受影响？请列出需要验证的场景。`
-2. 在右侧继续追问。主会话仍在工作，侧聊的问答只出现在侧栏。
-3. 如果只需要补充几个测试场景，点击回答下的 **合入主会话**，在预览中删去无关部分，确认发送。
-4. 如果兼容性值得单独跟进，点击 **升为新会话**，取名「旧客户端兼容性检查」。新标签页会保留分叉时的上下文和后续讨论。
-
-**合入会发送一条用户消息。** 主会话可能根据这条消息采取行动。合入不会修改历史消息或执行 Git 合并。
 
 ## 安装
 
