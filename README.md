@@ -1,61 +1,82 @@
-# OpenCode Sidechat · 侧边追问
+# OpenCode Sidechat
 
-在 OpenCode Desktop 的右侧开一条独立对话，让主任务继续运行。侧聊继承提问那一刻的上下文。讨论结束后，你可以挑选结论发回主会话，也可以保留完整历史，单独开一个新任务。
+**English** · [简体中文](README.zh-CN.md)
 
-**社区插件 · v0.2.0 · 简体中文 / 繁體中文 / English · [MIT](LICENSE)**
+Ask a follow-up in a side panel while your main session keeps working. Sidechat takes a snapshot of the conversation when you send your first question. You can send selected findings back to the main session or keep the whole discussion in a new tab.
 
-已验证：Windows、OpenCode Desktop (Rune) 与 CLI 2.6.7。使用实验性 GUI 接口 1.22，其他版本和平台尚未验证。
+**OpenCode Desktop only** · Community plugin v0.2.0 · [MIT](LICENSE)
 
-[English quick start](#english-quick-start) · [使用示例](#使用示例) · [安装](#安装) · [使用](#使用) · [权限与数据](#权限与数据) · [常见问题](#常见问题) · [开发与测试](#开发与测试) · [更新记录](CHANGELOG.md)
+Tested on Windows with OpenCode Desktop (Rune) 2.6.7. Sidechat uses the experimental GUI API 1.22. Other desktop versions and operating systems are untested. The panel is unavailable in the terminal and web apps.
 
-![OpenCode Desktop 左侧的登录模块重构仍在工作，右侧已列出旧客户端的三项兼容性测试](docs/images/sidechat.png)
+[Install](#install) · [Install with an AI assistant](#install-with-an-ai-assistant) · [Example](#example) · [Usage](#usage) · [Permissions and data](#permissions-and-data) · [FAQ](#faq) · [Development](#development) · [Changelog (Chinese)](CHANGELOG.md)
 
-*左边继续写测试，右边已经给出三条兼容性建议。截图来自 OpenCode Desktop 2.6.7，使用本地模拟对话。*
+![The main session is working on sign-in tests while Sidechat suggests three checks for older clients.](docs/images/sidechat-en.png)
 
-## 使用示例
+*OpenCode Desktop 2.6.7 with a simulated conversation. The main session is still working on the left; the answer is ready on the right.*
 
-主会话正在重构登录模块。按 `Ctrl+Shift+J` 打开侧栏，或直接在主会话输入 `/sidechat 旧客户端需要补哪些兼容性测试？`。侧聊已经知道你在改登录流程，可以接着问「怎么验证并发刷新只执行一次？」。
+## Example
 
-| 选两条建议发回主会话 | 稍后接着聊 |
+Your main session is refactoring sign-in. Type `/sidechat What should we test for older clients?` in that session. You can follow up in the panel with “How do we test simultaneous requests?” without explaining the refactor again.
+
+| Send two test cases back | Pick up a discussion later |
 | --- | --- |
-| ![合入预览：已把三项建议编辑为两条测试要求，等待确认](docs/images/merge.png) | ![侧聊历史：两条独立追问和一条未发送的上线方案草稿](docs/images/history.png) |
-| 点击 **合入主会话**，删掉暂时用不到的建议，再点 **确认合入**。主任务忙时，消息会排队。 | 点 **＋** 另开一条侧聊。下次打开侧栏，从 **历史** 找回这个主会话下的追问和草稿。 |
+| ![Merge preview with two edited regression tests ready for review](docs/images/merge-en.png) | ![Sidechat history with two discussions and an unsent rollout question](docs/images/history-en.png) |
+| Select **Merge into main**, trim the answer to the two tests you want, then **Confirm merge**. If the main session is busy, the message waits in its queue. | Select **+** to explore a different question. Open **History** to resume any sidechat or draft for this main session. |
 
-如果想把兼容性测试交给单独的会话继续做，选择 **升为新会话**。新标签页会保留分叉时的上下文和后续讨论。
+If the tests deserve their own task, select **Promote to new session**. The new tab keeps the original snapshot and your follow-up discussion.
 
-**合入会发送一条用户消息。** 主会话可能根据这条消息采取行动。合入不会修改历史消息或执行 Git 合并。
+**Merging sends a user message.** The main agent may act on it. Existing messages and Git history stay unchanged.
 
-## English quick start
+## Install
 
-Ask a question in a separate panel while the main session keeps working. Sidechat takes a snapshot of the conversation when you send your first question. Its tools are limited to permitted file reads and searches. The model can still see the copied context. Questions and summaries may incur model charges.
+Start with a working OpenCode Desktop session. Sidechat uses its existing service and model settings, so you don't need another API key. Choose one method below, then [enable the plugin](#enable-the-plugin).
 
-1. On Windows, open PowerShell in the extracted source folder. With Node.js 24 installed, run `npm.cmd run plugin:install` (or `npm.cmd run plugin:update` for an existing installation).
-2. In OpenCode Desktop, verify the path and review **OpenCode Sidechat**’s `server-write` permission before enabling it. Tested with Desktop and CLI 2.6.7.
-3. In a session with existing messages, press `Ctrl+Shift+J` or type `/sidechat What could break?`. Reopen previous chats and drafts from **History**.
-4. **Merge into main** lets you edit and send a message. A busy main session queues it. You can also promote the entire sidechat to its own tab.
+### Install from GitHub Releases (recommended)
 
-The plugin follows **Settings → Preferences → Language**. It supports English, Simplified Chinese and Traditional Chinese, with English as the fallback. Changing the interface language leaves your conversations and drafts intact.
+1. Open **Releases → v0.2.0 → Assets** in this repository. Download `opencode-sidechat-0.2.0.zip`. This package requires no Node.js installation.
+2. Extract the ZIP and put the enclosed `opencode-sidechat` folder in `%USERPROFILE%\.config\opencode\plugins\`. If Desktop uses `OPENCODE_CONFIG_DIR`, use the `plugins\` folder inside that directory instead. For an existing installation, see [Update or uninstall](#update-or-uninstall).
+3. Check that `plugin.toml` is directly under `plugins\opencode-sidechat\`. Some ZIP tools create an extra folder with the same name.
 
-## 安装
+### Install with an AI assistant
 
-先确认 OpenCode Desktop 已能正常对话。下面两种安装方式任选一种；插件复用桌面端连接的服务及会话模型，无需另配 API 密钥。
+Give an assistant that can manage files on your computer **this repository's GitHub URL** and the following prompt:
 
-### 从源码安装
+```text
+Install Sidechat v0.2.0 for OpenCode Desktop on Windows from the GitHub
+repository I provided. Ask for the URL if it's missing. Download only
+opencode-sidechat-0.2.0.zip from that repository's v0.2.0 release.
+Stop unless its SHA-256 matches:
+72268a4148309d5fe3654902c984e84c22a9e61801d7c4edcb1004037a417abf
 
-克隆仓库或下载并解压 GitHub 的 **Code → Download ZIP**。在含 `package.json` 的目录打开 PowerShell，使用 Node.js 24 和 npm 执行：
+Use Desktop's OPENCODE_CONFIG_DIR, or %USERPROFILE%\.config\opencode
+if unset. The target is plugins\opencode-sidechat under that directory.
+Extract to a temporary folder first. Check plugin.toml for the ID
+opencode-sidechat and version 0.2.0. The other files must be init.ts,
+core.ts, i18n.ts, panel.ts and thread.ts. Stop on links, unexpected files
+or an identity mismatch.
+
+Install if absent. Skip identical files. Ask me before replacing a different
+version or local edits. If approved, back up the old folder outside plugins
+before replacing it. Leave other plugins and OpenCode settings alone.
+Verify all six installed files and report the version, location and backup.
+Don't approve permissions or restart the app for me. Remind me to review
+server-write in Desktop and press Ctrl+Shift+J in an existing conversation.
+```
+
+The assistant can verify the files. You decide whether to enable the plugin in Desktop.
+
+### Install from source
+
+Clone the repository or extract **Code → Download ZIP**. With Node.js 24 and npm available, open PowerShell in the directory containing `package.json`:
 
 ```powershell
 npm.cmd run plugin:install
 npm.cmd run plugin:status
 ```
 
-安装脚本仅复制 `gui/` 中的六个文件，无需先运行 `npm install`。它不会启动或关闭桌面端，也不会改写 OpenCode 配置。`plugin:status` 检查文件是否一致，授权状态请在桌面端查看。已有旧版请使用 `npm.cmd run plugin:update`。
+The installer copies six files from `gui/`. You can skip `npm install`. The script leaves the app and its settings alone. `plugin:status` compares files with your source checkout; check approval in Desktop. For an older installation, use `npm.cmd run plugin:update`.
 
-### 手动安装
-
-不使用 Node.js 时，将源码中的 `gui` 文件夹复制到 `%USERPROFILE%\.config\opencode\plugins\`，并将复制后的文件夹命名为 `opencode-sidechat`。如果拿到的是插件安装包 `opencode-sidechat-<版本>.zip`，直接将其中的同名文件夹解压到该目录即可。
-
-如果设置了 `OPENCODE_CONFIG_DIR`，请使用它下面的 `plugins` 目录。安装与启动应使用相同的环境。最终目录结构：
+You can also copy `gui/` into the plugins directory yourself and rename it `opencode-sidechat`. The result should look like this:
 
 ```text
 plugins/
@@ -68,83 +89,85 @@ plugins/
     └── thread.ts
 ```
 
-### 启用
+### Enable the plugin
 
-打开 OpenCode Desktop，核对插件名称 **OpenCode Sidechat**、来源目录及 `server-write` 权限后选择 **Enable**。也可在 **Settings → Extensions → Plugins** 管理授权。更新代码后可能需要重新批准。
+In OpenCode Desktop, review the name **OpenCode Sidechat**, the source directory and the [`server-write` permission](#permissions-and-data) before choosing **Enable**. You can manage approval in **Settings → Extensions → Plugins**. Updates may require fresh approval.
 
-进入已有消息的主会话，按 **`Ctrl+Shift+J`** 打开侧栏。若首次授权后没有入口，请保存工作并正常退出、重新打开桌面端。
+Open a session with at least one message and press **`Ctrl+Shift+J`**. If the panel is missing after first approval, save your work, quit Desktop normally and reopen it.
 
-## 使用
+## Usage
 
-插件自动跟随桌面端 **设置 → 偏好设置 → 语言**，支持简体中文、繁體中文和英语。其他语言暂用英语。切换语言不会翻译聊天记录、草稿或已编辑的合入内容。模型回复的语言仍由对话和模型决定。
+Sidechat follows **Settings → Preferences → Language**. It supports English, Simplified Chinese and Traditional Chinese, with English as the fallback. Switching languages preserves messages, drafts and edited previews. The conversation and model determine the language of replies.
 
-| 操作 | 结果 |
+| Action | What happens |
 | --- | --- |
-| 标题栏气泡、`Ctrl+Shift+J`、`/sidechat` | 打开空白侧栏。也可以使用 `/sidechat 问题` 直接提问。 |
-| `Ctrl+Enter` 或「发送」 | 首次发送才分叉，后续提问在同一条侧聊中继续。 |
-| 点击顶部来源摘录 | 跳到主会话对应的提问。无法确认来源时只显示会话名。 |
-| 「+」或关闭再打开 | 开始一条新侧聊。先前的回答仍可在后台生成。 |
-| 「历史」 | 恢复当前主会话下的任意一条侧聊或草稿。清空未发送的独立草稿即可移除。 |
-| 「停止」 | 仅中断当前侧聊，主会话继续运行。 |
-| 「归档侧聊」 | 从侧栏历史中移除关联。服务端保留归档会话及只读限制。 |
+| Title bar chat bubble, `Ctrl+Shift+J` or `/sidechat` | Opens a blank panel. Add a question after `/sidechat` to ask immediately. |
+| `Ctrl+Enter` or **Send** | The first question creates the snapshot. Later questions continue the same discussion. |
+| Select the source excerpt | Jumps to the original message when available. Otherwise, only the session title appears. |
+| **+** or close and reopen | Starts fresh. Earlier answers can finish in the background. |
+| **History** | Reopens a sidechat or draft for the current main session. Clear a standalone draft to remove it. |
+| **Stop** | Stops the current sidechat while the main task continues. |
+| **Archive sidechat** | Removes it from panel history. OpenCode keeps the archived session and its read-only restrictions. |
 
-### 合入主会话
+### Merge into main
 
-在已完成的回答下选择 **合入主会话**。可选「当前回答」「当前问答」「全部记录」或「侧聊摘要」。全部记录只取分叉后可见的问答，跳过失败和未完成的回答、工具输出及推理内容。
+Choose **Merge into main** below a completed answer. Select **Answer**, **Q&A**, **Full chat** or **Summary**. Full chat includes only visible exchanges after the snapshot. It skips failed or incomplete answers, tool output and reasoning.
 
-先检查目标会话和预览，再编辑、确认。主任务忙碌时，消息在服务端排队。**已合入** 表示主会话已收到消息，可能还没开始处理。当前回答和对应问答共用一次合入机会；全部记录与摘要分别按对话进度去重。取消预览不会发送消息。
+Check the destination, edit the preview and select **Confirm merge**. **Merged** means the main session received the message. A busy session may still have it queued. **Cancel** sends nothing to the main session.
 
-### 升为新会话
+An answer and its Q&A share one merge: sending either prevents sending the other for that turn. Full chat and Summary can each be sent once per conversation update.
 
-等回复完成或点击「停止」，再选择 **升为新会话** 并确认标题。插件恢复分叉时的会话权限，将同一会话加入列表并打开新标签页。升级不需要重新请求模型。升级或归档后，尚未发送的草稿会单独保留。
+### Promote to new session
 
-## 权限与数据
+Wait for the reply to finish or select **Stop**, then choose **Promote to new session** and confirm the title. Sidechat restores the permissions captured at the fork, makes the session visible and opens it in a new tab. This needs no additional model request. Unsent drafts remain available separately after promotion or archiving.
 
-| 项目 | 范围 |
+## Permissions and data
+
+| Item | Scope |
 | --- | --- |
-| `server-write` | 用于创建分叉、设置权限、发送消息、停止生成、更新标题和归档。请只启用可信来源的插件。 |
-| 侧聊工具 | 仅允许原规则中可直接使用的 `read`、`grep` 和 `glob`。需要审批的操作一律拒绝，无法识别代理时禁用工具。 |
-| 主会话上下文 | 模型可使用分叉时服务端复制的历史，包括已有工具结果。侧栏只展示来源和新问答。正在生成的回复可能未复制，之后的主会话进度不会同步。两边读取同一项目的当前文件。 |
-| 服务端 | OpenCode 保存会话历史。侧聊在桌面列表中隐藏，其他有访问权限的客户端仍可能看到它。 |
-| 本地存储 | 桌面端保存会话关联、原权限、来源摘录、标题、时间、草稿、合入标记和待升级状态。等待核对时还保存已提交的原文，核对完成或放弃后清除待核对记录。 |
-| 模型费用 | 追问和主会话处理合入消息可能产生费用。选择「侧聊摘要」会额外调用模型，即使随后取消合入。 |
+| `server-write` | Lets the plugin create forks, set permissions, send messages, stop generation, rename sessions and archive them. Enable only a source you trust. |
+| Sidechat tools | Only `read`, `grep` and `glob` that the original rules already allow without approval. If the agent cannot be identified, tools are disabled. |
+| Context | The model can see copied history, including prior tool results. The panel shows only the source and new exchanges. An in-progress reply may be absent. Later main-session messages do not sync. Both sessions read the same live project files. |
+| Server storage | OpenCode stores the conversation. Other authorized clients may see sidechats hidden from the Desktop session list. |
+| Local storage | Desktop keeps session links, original permissions, source excerpts, titles, timestamps, drafts, merge records and pending promotions. Pending delivery checks also retain the submitted text until resolved or discarded. |
+| Model costs | Questions and processing a merged message may incur charges. Selecting **Summary** makes an extra model request even if you later cancel. |
 
-不要把密钥、私人文件或未经许可的内容放入提问、草稿或合入预览。只读权限限制工具操作，无法隔离已经进入上下文的敏感信息。
+Keep secrets and private material out of questions, drafts and previews. Read-only tools cannot hide sensitive information already in the conversation.
 
-## 常见问题
+## FAQ
 
-**为什么每次打开都是空白？**
+**Why does the panel reopen blank?**
 
-这是默认行为。点击「历史」恢复以前的侧聊或草稿。OpenCode 2.6.7 的 `/btw` 属于内置功能，本插件使用 `/sidechat`。
+Each opening starts a fresh question. Use **History** for earlier sidechats and drafts. In Desktop 2.6.7, `/btw` opens a built-in feature. Use `/sidechat` for this plugin.
 
-**一直显示「正在回答…」怎么办？**
+**Why does it still say “Responding…”?**
 
-先点刷新。当前版本在服务端仍标记为运行时可能持续显示这一提示，包括模型连接中断的情况。检查 OpenCode 服务的模型和网络状态；如需中断，点「停止」并确认已停止后再提问。使用代理时，检查服务启动环境，并确保本机回环地址绕过代理。
+Select **Refresh sidechat**. The server may still report a running task after a model connection drops. Check the service's model and network connection. If needed, press **Stop** and wait for it to finish before asking again. If you use a proxy, check the service's startup environment and bypass the proxy for loopback addresses.
 
-**追问或合入时断线了，怎样避免重复发送？**
+**Did my question or merge go through before I disconnected?**
 
-从「历史」回到原侧聊，点击「核对追问结果」或「核对合入结果」。插件会检查队列和历史，重连后不会自动补发。只有确认找不到消息时才可按原文重试或放弃。如果提示已收到另一版内容，请先核对目标会话。未确认的预览仅在当前窗口保留，强制退出可能丢失最近的编辑。
+Reopen the sidechat from **History** and select **Check question status** or **Check merge status**. Sidechat checks the queue and history without resending. If the message is missing, retry the original text or discard it. If another version arrived, check the destination first. Unconfirmed previews stay in the current window. A forced quit can lose recent edits.
 
-**分叉或升级时断线了怎么办？**
+**What if I lose the connection during a fork or promotion?**
 
-首次分叉成功但未收到回执时，服务端可能已有一条未关联的会话，先检查会话列表。升级中断时选「继续完成会话升级」并核对标题。若分叉已被外部删除或归档，「解除关联」仅清除本地绑定，不会修改服务端权限。
+Check the session list for an unlinked fork before trying again. For an interrupted promotion, choose **Resume promotion** and review the title. If someone removed or archived the fork, **Unlink** clears the local association and leaves server permissions alone.
 
-### 更新与卸载
+## Update or uninstall
 
-在新版源码根目录执行对应命令：
+For manual updates, move the old `opencode-sidechat` folder outside `plugins` as a backup, then put the new folder in place. With Node.js, run the appropriate command from the new source directory:
 
 ```powershell
-npm.cmd run plugin:update      # 备份已安装版本后更新
-npm.cmd run plugin:uninstall   # 移出插件目录，保留备份
+npm.cmd run plugin:update      # Back up the installed version and update it
+npm.cmd run plugin:uninstall   # Move the plugin out of the scan path and keep a backup
 ```
 
-脚本将备份放在配置目录的 `.sidechat-backups/` 下。遇到链接、其他插件或额外文件时会停止。恢复时可将备份的插件文件夹放回原位。
+The scripts keep backups in `.sidechat-backups/` under the configuration directory. They stop if they encounter links, another plugin or unexpected files. To restore a backup, return the saved plugin folder to its original location.
 
-卸载前请先将需要继续使用的侧聊升级，其余可归档。然后在桌面端禁用插件，执行卸载命令或移除对应插件目录。卸载不会删除服务端记录，也不会自动恢复侧聊权限。
+Before uninstalling, promote any sidechats you plan to keep using and archive the rest. Disable the plugin in Desktop, then run the uninstall command or remove its folder. Uninstalling preserves server history and leaves sidechat permissions in place.
 
-## 开发与测试
+## Development
 
-在 Windows 上使用 Node.js 24。运行开发模式前，请避免同一插件同时从常规目录和开发目录加载。
+Use Node.js 24 on Windows. Avoid loading the installed copy and the development copy together.
 
 ```powershell
 npm.cmd ci --ignore-scripts
@@ -153,7 +176,7 @@ npm.cmd test
 npm.cmd run dev
 ```
 
-`dev` 使用 `--plugin-dir` 和 `--plugin-hot` 启动桌面端，直接加载可信源码。它会使用当前桌面环境。以下集成测试另行创建临时目录、独立服务和本地模拟模型：
+`dev` launches Desktop in your current environment with `--plugin-dir` and `--plugin-hot`. Use trusted source only. The integration tests below use the CLI executable to start an isolated background service with a temporary profile and a local mock model. The panel runs only in Desktop.
 
 ```powershell
 $cli = Get-Process opencode-cli | Select-Object -First 1 -ExpandProperty Path
@@ -163,18 +186,18 @@ $env:SIDECHAT_TEST_FAULTS = '1'
 try { node tests/desktop.mjs $cli } finally { Remove-Item Env:SIDECHAT_TEST_FAULTS }
 ```
 
-也可将 `$cli` 设为可信的 CLI 可执行文件路径。桌面测试接受第二个参数指定桌面程序。`SIDECHAT_TEST_INSTALL=1` 验证临时安装与授权，`SIDECHAT_TEST_DIR` 指定解压后的插件目录，`SIDECHAT_TEST_LEGACY` 指定用于迁移测试的旧版目录。截图留在 `.test-output/`。
+You can also set `$cli` to a trusted executable path. The desktop test accepts a second argument for the Desktop executable. Use `SIDECHAT_TEST_INSTALL=1` to test installation and approval in the temporary profile, `SIDECHAT_TEST_DIR` for an extracted plugin and `SIDECHAT_TEST_LEGACY` for migration from an older folder. Screenshots stay in `.test-output/`.
 
-| 命令 | 用途 |
+| Command | Output |
 | --- | --- |
-| `npm.cmd run pack:zip` | 生成只含六个运行文件的插件安装包。 |
-| `npm.cmd run pack:source` | 按清单生成完整源码 ZIP，含文档、测试和锁文件。 |
-| `npm.cmd pack` | 生成带 `./gui-experimental` 入口的 npm 压缩包，不上传。 |
+| `npm.cmd run pack:zip` | Installable ZIP with the six runtime files |
+| `npm.cmd run pack:source` | Source ZIP with documentation, tests and lockfile |
+| `npm.cmd pack` | Local npm archive with a `./gui-experimental` entry point |
 
-详见 [设计与协议](CONTEXT.md)、[开发及发布约定](CONVENTIONS.md) 和 [待验证事项](TASKS.md)。
+Project notes in Chinese: [Design](CONTEXT.md) · [Conventions](CONVENTIONS.md) · [Open tasks](TASKS.md)
 
-## 反馈问题
+## Report a problem
 
-请提供插件、桌面端和 CLI 版本、操作系统、最小复现步骤、预期和实际结果。用虚构问题复现，提交前遮挡用户名、项目路径、会话标识和私人内容。请勿直接上传配置文件、完整日志、请求头或测试输出目录。
+Include the plugin and Desktop versions, operating system, steps to reproduce, expected result and actual result. Use a fictional prompt. Redact usernames, paths, session IDs and private content. Keep configuration files, full logs, request headers and test output private.
 
-官方参考：[GUI 插件](https://opencode.ai/docs/build/plugins/gui/) · [插件加载](https://opencode.ai/docs/plugins/) · [服务端 API](https://opencode.ai/docs/build/api/) · [权限](https://opencode.ai/docs/permissions/)
+Official documentation: [GUI plugins](https://opencode.ai/docs/build/plugins/gui/) · [Plugin loading](https://opencode.ai/docs/plugins/) · [Server API](https://opencode.ai/docs/build/api/) · [Permissions](https://opencode.ai/docs/permissions/)

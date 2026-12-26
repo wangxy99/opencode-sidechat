@@ -7,17 +7,17 @@ Windows 原生桌面插件。在不打断主会话的情况下独立追问，允
 1. 阅读这里和 `TASKS.md`，确认本次改动的验收场景。
 2. 看 `CHANGELOG.md` 的最近记录，避免重复处理已经定位的平台差异。
 3. 改交互或会话协议前，查 `CONTEXT.md`、`CONVENTIONS.md` 和本机类型。
-4. 安装和面向用户的功能说明放在 `README.md`。
+4. 安装和面向用户的功能说明同步维护英文 `README.md` 和简体中文 `README.zh-CN.md`。更新发行版安装提示词时核对实际安装包文件名和 SHA-256。
 
 ## 环境
 
 - 工作目录：仓库根目录（含 `package.json` 和 `gui/`）。
-- 验证基线：OpenCode Desktop (Rune) 2.6.7、CLI 2.6.7、Windows。
+- 验证基线：Windows 上的 OpenCode Desktop (Rune) 2.6.7。CLI 2.6.7 仅用于启动测试服务，插件只提供桌面界面。
 - 插件契约：GUI experimental 1.22。
 - 宿主注入 `@opencode/plugin`、`@opencode/ui`。
 - TypeScript 5.9.3，无运行时 npm 依赖，无打包编译步骤。
 - 开发用 Node.js 24；Windows PowerShell 下优先 `npm.cmd`。
-- 界面跟随桌面端显示语言（英语、简体中文、繁体中文），文档以中文为主；协议字段用英文。
+- 界面跟随桌面端显示语言（英语、简体中文、繁体中文），开发交接文档用中文，协议字段用英文。
 
 ## 从哪改起
 

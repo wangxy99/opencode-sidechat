@@ -13,8 +13,9 @@ $files = @('gui/plugin.toml', 'gui/init.ts', 'gui/core.ts', 'gui/panel.ts', 'gui
 if ($Source) {
     $files += @(
         '.gitignore', 'LICENSE', 'package.json', 'package-lock.json', 'tsconfig.json',
-        'README.md', 'CHANGELOG.md', 'AGENTS.md', 'CONTEXT.md', 'CONVENTIONS.md', 'TASKS.md',
+        'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'AGENTS.md', 'CONTEXT.md', 'CONVENTIONS.md', 'TASKS.md',
         'docs/images/sidechat.png', 'docs/images/merge.png', 'docs/images/history.png',
+        'docs/images/sidechat-en.png', 'docs/images/merge-en.png', 'docs/images/history-en.png',
         'scripts/dev.ps1', 'scripts/pack.ps1', 'scripts/plugin.mjs',
         'tests/core.test.mjs', 'tests/plugin.test.mjs', 'tests/server.mjs',
         'tests/integration.mjs', 'tests/desktop.mjs', 'tests/recovery.mjs'
